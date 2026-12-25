@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Dark Passenger — iPhone Stealth</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: #090b0f; color: #e8ecf2; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    overflow: hidden; touch-action: none;
+  }
+  #game-wrap { position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; }
+  #hud {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 8px 12px; background: rgba(12, 16, 23, 0.92); border-bottom: 1px solid #222a38;
+    font-size: 12px; z-index: 5; gap: 8px;
+  }
+  .hud-group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .pill { padding: 3px 8px; border-radius: 999px; background: #192130; border: 1px solid #2d3a52; font-weight: 600; }
+  .pill.danger { border-color: #b91c1c; color: #fca5a5; background: rgba(127, 29, 29, 0.35); }
+  .pill.ok { border-color: #15803d; color: #86efac; background: rgba(20, 83, 45, 0.35); }
+  canvas { flex: 1; width: 100%; height: 100%; display: block; background: #11151d; }
+
+  /* Touch Controls */
+  #controls {
+    position: absolute; inset: 0; pointer-events: none; z-index: 6;
+  }
+  #stick-zone {
+    position: absolute; left: 18px; bottom: 20px; width: 132px; height: 132px;
+    border-radius: 50%; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.16);
+    pointer-events: auto;
+  }
+  #stick-knob {
+    position: absolute; left: 41px; top: 41px; width: 50px; height: 50px;
+    border-radius: 50%; background: rgba(220, 38, 38, 0.72); border: 2px solid #fecaca;
+    transform: translate(0px, 0px);
+  }
+  #action-pad {
+    position: absolute; right: 16px; bottom: 22px; display: flex; flex-direction: column; gap: 10px;
+    pointer-events: auto;
+  }
+  .act-btn {
+    width: 118px; height: 48px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.22);
+    background: rgba(18, 24, 36, 0.9); color: #f8fafc; font-weight: 700; font-size: 13px;
+    letter-spacing: 0.3px; box-shadow: 0 6px 18px rgba(0,0,0,0.45);
+  }
+  .act-btn:active { transform: scale(0.96); }
+  .act-btn.kill { background: rgba(153, 27, 27, 0.92); border-color: #f87171; }
+  .act-btn.primary { background: rgba(30, 64, 175, 0.92); border-color: #93c5fd; }
+  .act-btn:disabled { opacity: 0.35; }
+
+  /* Overlay */
+  #overlay {
+    position: absolute; inset: 0; background: rgba(6, 8, 12, 0.9); z-index: 20;
+    display: flex; align-items: center; justify-content: center; padding: 20px;
+  }
+  .card {
+    max-width: 420px; width: 100%; background: #121824; border: 1px solid #2a354b;
+    border-radius: 16px; padding: 22px; text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,0.65);
+  }
+  .card h1 { margin: 0 0 8px; font-size: 22px; color: #f87171; }
+  .card p { margin: 0 0 14px; font-size: 14px; line-height: 1.45; color: #cbd5e1; }
+  .card ul { text-align: left; margin: 0 0 18px; padding-left: 18px; font-size: 13px; color: #94a3b8; line-height: 1.5; }
+  .btn-main {
+    width: 100%; padding: 12px 16px; border-radius: 10px; border: none;
+    background: #dc2626; color: #fff; font-weight: 700; font-size: 15px; cursor: pointer;
+  }
+  #toast {
+    position: absolute; top: 52px; left: 50%; transform: translateX(-50%);
+    background: rgba(15, 23, 42, 0.94); border: 1px solid #475569; color: #f1f5f9;
+    padding: 6px 14px; border-radius: 999px; font-size: 12px; z-index: 12;
+    opacity: 0; transition: opacity 0.25s; pointer-events: none; white-space: nowrap;
+  }
+</style>
+</head>
+<body>
+<div id="game-wrap">
+  <div id="hud">
+    <div class="hud-group">
+      <span class="pill" id="hud-level">Level 1/3</span>
+      <span class="pill" id="hud-target">Target: Alive</span>
+      <span class="pill" id="hud-body">Body: Free</span>
+    </div>
+    <div class="hud-group">
+      <span class="pill ok" id="hud-susp">Suspicion: 0%</span>
+    </div>
+  </div>
+  <div id="toast"></div>
+  <canvas id="c"></canvas>
+
+  <div id="controls">
+    <div id="stick-zone"><div id="stick-knob"></div></div>
+    <div id="action-pad">
+      <button class="act-btn kill" id="btn-kill" disabled>ELIMINATE</button>
+      <button class="act-btn primary" id="btn-drag" disabled>DRAG BODY</button>
+      <button class="act-btn" id="btn-hide" disabled>HIDE / DUMP</button>
+    </div>
+  </div>
+
+  <div id="overlay">
+    <div class="card">
+      <h1 id="ov-title">DARK PASSENGER</h1>
+      <p id="ov-sub">Hunt each level's killer without being seen. Eliminate the target, drag the body into a dumpster or closet, and slip out unseen.</p>
+      <ul>
+        <li><b>Move:</b> Left virtual stick (or WASD / Arrows on desktop).</li>
+        <li><b>Eliminate:</b> Get close behind the marked <b>Target Killer</b> when no one is looking.</li>
+        <li><b>Drag & Hide:</b> Drag the body into a <b>Dumpster</b> or <b>Closet</b> so NPCs don't raise alarm.</li>
+        <li><b>Escape:</b> Once target is killed & hidden, reach the green <b>EXIT</b>.</li>
+      </ul>
+      <button class="btn-main" id="btn-start">Start Level 1</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+
+  const hudLevel = document.getElementById('hud-level');
+  const hudTarget = document.getElementById('hud-target');
+  const hudBody = document.getElementById('hud-body');
+  const hudSusp = document.getElementById('hud-susp');
+  const toastEl = document.getElementById('toast');
+
+  const overlay = document.getElementById('overlay');
+  const ovTitle = document.getElementById('ov-title');
+  const ovSub = document.getElementById('ov-sub');
+  const btnStart = document.getElementById('btn-start');
+
+  const btnKill = document.getElementById('btn-kill');
+  const btnDrag = document.getElementById('btn-drag');
+  const btnHide = document.getElementById('btn-hide');
+
+  const WORLD_W = 1200;
+  const WORLD_H = 820;
+
+  let toastTimer = null;
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.style.opacity = '1';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toastEl.style.opacity = '0'; }, 1800);
+  }
+
+  const LEVELS = [
+    {
+      name: 'Bay Harbor Alley',
+      targetName: 'The Dock Butcher',
+      npcCount: 7,
+      npcSpeed: 52,
+      visionRange: 145,
+      visionFov: 0.62,
+      suspRate: 58,
+      walls: [
+        { x: 260, y: 150, w: 24, h: 250 },
+        { x: 560, y: 420, w: 260, h: 24 },
+        { x: 840, y: 160, w: 24, h: 280 },
+      ],
+      hidingSpots: [
+        { x: 140, y: 110, w: 72, h: 46, label: 'DUMPSTER', occupants: 0 },
+        { x: 640, y: 110, w: 66, h: 46, label: 'CLOSET', occupants: 0 },
+        { x: 1020, y: 650, w: 76, h: 48, label: 'DUMPSTER', occupants: 0 },
+      ],
+      exit: { x: 1090, y: 110, w: 74, h: 74 },
+      targetSpawn: { x: 960, y: 260 },
+      playerSpawn: { x: 120, y: 680 },
+    },
+    {
+      name: 'Metro Night Arcade',
+      targetName: 'Neon Strangler',
+      npcCount: 10,
+      npcSpeed: 64,
+      visionRange: 165,
+      visionFov: 0.68,
+      suspRate: 76,
+      walls: [
+        { x: 220, y: 220, w: 220, h: 22 },
+        { x: 220, y: 520, w: 22, h: 200 },
+        { x: 580, y: 150, w: 22, h: 260 },
+        { x: 760, y: 480, w: 240, h: 22 },
+      ],
+      hidingSpots: [
+        { x: 110, y: 340, w: 70, h: 48, label: 'CLOSET', occupants: 0 },
+        { x: 510, y: 680, w: 78, h: 48, label: 'DUMPSTER', occupants: 0 },
+        { x: 980, y: 140, w: 72, h: 48, label: 'CLOSET', occupants: 0 },
+      ],
+      exit: { x: 1090, y: 680, w: 74, h: 74 },
+      targetSpawn: { x: 880, y: 320 },
+      playerSpawn: { x: 110, y: 120 },
+    },
+    {
+      name: 'Penthouse Gala',
+      targetName: 'The Surgeon',
+      npcCount: 13,
+      npcSpeed: 74,
+      visionRange: 185,
+      visionFov: 0.74,
+      suspRate: 96,
+      walls: [
+        { x: 280, y: 160, w: 22, h: 220 },
+        { x: 280, y: 520, w: 240, h: 22 },
+        { x: 650, y: 260, w: 22, h: 280 },
+        { x: 830, y: 170, w: 180, h: 22 },
+        { x: 830, y: 580, w: 22, h: 170 },
+      ],
+      hidingSpots: [
+        { x: 120, y: 660, w: 76, h: 48, label: 'DUMPSTER', occupants: 0 },
+        { x: 460, y: 110, w: 72, h: 48, label: 'CLOSET', occupants: 0 },
+        { x: 1040, y: 410, w: 74, h: 48, label: 'CLOSET', occupants: 0 },
+      ],
+      exit: { x: 1095, y: 100, w: 74, h: 74 },
+      targetSpawn: { x: 940, y: 660 },
+      playerSpawn: { x: 120, y: 120 },
+    }
+  ];
+
+  let state = {
+    running: false,
+    levelIdx: 0,
+    suspicion: 0,
+    draggingBody: false,
+    playerHidden: false,
+    bodyHidden: false,
+    bodyPos: null,
+    targetAlive: true,
+    player: { x: 100, y: 100, r: 14, angle: 0, speed: 155 },
+    target: null,
+    npcs: [],
+    walls: [],
+    hidingSpots: [],
+    exit: null,
+    cam: { x: 0, y: 0 },
+  };
+
+  function randPatrolPoints(count = 4) {
+    const pts = [];
+    for (let i = 0; i < count; i++) {
+      pts.push({
+        x: 90 + Math.random() * (WORLD_W - 180),
+        y: 90 + Math.random() * (WORLD_H - 180),
+      });
+    }
+    return pts;
+  }
+
+  function loadLevel(idx) {
+    const cfg = LEVELS[idx];
+    state.levelIdx = idx;
+    state.suspicion = 0;
+    state.draggingBody = false;
+    state.playerHidden = false;
+    state.bodyHidden = false;
+    state.bodyPos = null;
+    state.targetAlive = true;
+    state.walls = cfg.walls;
+    state.hidingSpots = cfg.hidingSpots.map(s => ({ ...s, occupants: 0 }));
+    state.exit = cfg.exit;
+    state.player = { x: cfg.playerSpawn.x, y: cfg.playerSpawn.y, r: 14, angle: 0, speed: 162 };
+
+    state.target = {
+      name: cfg.targetName,
+      x: cfg.targetSpawn.x,
+      y: cfg.targetSpawn.y,
+      r: 15,
+      angle: Math.PI,
+      speed: cfg.npcSpeed * 0.85,
+      pts: [
+        { x: cfg.targetSpawn.x, y: cfg.targetSpawn.y },
+        { x: 620, y: 210 },
+        { x: 430, y: 610 },
+        { x: 960, y: 540 },
+      ],
+      ptIdx: 1,
+      alive: true,
+    };
+
+    state.npcs = [];
+    for (let i = 0; i < cfg.npcCount; i++) {
+      const pts = randPatrolPoints(4);
+      state.npcs.push({
+        x: pts[0].x,
+        y: pts[0].y,
+        r: 13,
+        angle: Math.random() * Math.PI * 2,
+        speed: cfg.npcSpeed * (0.85 + Math.random() * 0.3),
+        pts,
+        ptIdx: 1,
+        alert: 0,
+      });
+    }
+    updateHud();
+  }
+
+  function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+
+  function rectCircleCollide(rx, ry, rw, rh, cx, cy, cr) {
+    const nx = Math.max(rx, Math.min(cx, rx + rw));
+    const ny = Math.max(ry, Math.min(cy, ry + rh));
+    const dx = cx - nx, dy = cy - ny;
+    return dx * dx + dy * dy < cr * cr;
+  }
+
+  function moveEntity(ent, dx, dy) {
+    const steps = 2;
+    for (let s = 0; s < steps; s++) {
+      const nx = ent.x + dx / steps;
+      const ny = ent.y + dy / steps;
+      if (nx > ent.r + 12 && nx < WORLD_W - ent.r - 12) {
+        if (!state.walls.some(w => rectCircleCollide(w.x, w.y, w.w, w.h, nx, ent.y, ent.r))) ent.x = nx;
+      }
+      if (ny > ent.r + 12 && ny < WORLD_H - ent.r - 12) {
+        if (!state.walls.some(w => rectCircleCollide(w.x, w.y, w.w, w.h, ent.x, ny, ent.r))) ent.y = ny;
+      }
+    }
+  }
+
+  function hasLineOfSight(a, b) {
+    const steps = 16;
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      const px = a.x + (b.x - a.x) * t;
+      const py = a.y + (b.y - a.y) * t;
+      if (state.walls.some(w => px >= w.x && px <= w.x + w.w && py >= w.y && py <= w.y + w.h)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function canSee(viewer, point, range, fov) {
+    const d = Math.hypot(point.x - viewer.x, point.y - viewer.y);
+    if (d > range) return false;
+    const ang = Math.atan2(point.y - viewer.y, point.x - viewer.x);
+    let diff = ang - viewer.angle;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    if (Math.abs(diff) > fov) return false;
+    return hasLineOfSight(viewer, point);
+  }
+
+  // Input (Touch Stick + Keyboard)
+  const stickZone = document.getElementById('stick-zone');
+  const stickKnob = document.getElementById('stick-knob');
+  let stickId = null;
+  let moveVec = { x: 0, y: 0 };
+
+  function setStick(clientX, clientY) {
+    const r = stickZone.getBoundingClientRect();
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    let dx = clientX - cx;
+    let dy = clientY - cy;
+    const maxR = 42;
+    const len = Math.hypot(dx, dy);
+    if (len > maxR) { dx = (dx / len) * maxR; dy = (dy / len) * maxR; }
+    stickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+    moveVec.x = len > 6 ? dx / maxR : 0;
+    moveVec.y = len > 6 ? dy / maxR : 0;
+  }
+
+  stickZone.addEventListener('touchstart', e => {
+    const t = e.changedTouches[0];
+    stickId = t.identifier;
+    setStick(t.clientX, t.clientY);
+  }, { passive: true });
+  window.addEventListener('touchmove', e => {
+    for (const t of e.changedTouches) {
+      if (t.identifier === stickId) setStick(t.clientX, t.clientY);
+    }
+  }, { passive: true });
+  window.addEventListener('touchend', e => {
+    for (const t of e.changedTouches) {
+      if (t.identifier === stickId) {
+        stickId = null;
+        moveVec = { x: 0, y: 0 };
+        stickKnob.style.transform = 'translate(0px, 0px)';
+      }
+    }
+  });
+
+  const keys = {};
+  window.addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; });
+  window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+  function nearSpot() {
+    return state.hidingSpots.find(s =>
+      state.player.x >= s.x - 24 && state.player.x <= s.x + s.w + 24 &&
+      state.player.y >= s.y - 24 && state.player.y <= s.y + s.h + 24
+    );
+  }
+
+  btnKill.addEventListener('click', () => {
+    if (!state.running || !state.targetAlive) return;
+    if (dist(state.player, state.target) <= 44) {
+      state.targetAlive = false;
+      state.target.alive = false;
+      state.bodyPos = { x: state.target.x, y: state.target.y };
+      toast(`${state.target.name} eliminated! Drag the body out of sight.`);
+      updateHud();
+    }
+  });
+
+  btnDrag.addEventListener('click', () => {
+    if (!state.running || state.targetAlive || state.bodyHidden) return;
+    if (!state.draggingBody && dist(state.player, state.bodyPos) <= 48) {
+      state.draggingBody = true;
+      toast('Dragging body — reach a Dumpster or Closet.');
+    } else if (state.draggingBody) {
+      state.draggingBody = false;
+      toast('Body dropped.');
+    }
+    updateHud();
+  });
+
+  btnHide.addEventListener('click', () => {
+    if (!state.running) return;
+    const spot = nearSpot();
+    if (!spot) return;
+
+    if (state.draggingBody && !state.bodyHidden) {
+      state.draggingBody = false;
+      state.bodyHidden = true;
+      spot.occupants += 1;
+      toast(`Body hidden in ${spot.label}! Now head to EXIT.`);
+    } else if (!state.playerHidden) {
+      state.playerHidden = true;
+      toast(`Hidden inside ${spot.label}.`);
+    } else {
+      state.playerHidden = false;
+      toast('Stepped out.');
+    }
+    updateHud();
+  });
+
+  function updateHud() {
+    const cfg = LEVELS[state.levelIdx];
+    hudLevel.textContent = `Level ${state.levelIdx + 1}/${LEVELS.length}: ${cfg.name}`;
+    hudTarget.textContent = state.targetAlive ? `Target: ${cfg.targetName}` : 'Target: Eliminated';
+    hudBody.textContent = state.bodyHidden ? 'Body: Hidden' : (state.targetAlive ? 'Body: N/A' : (state.draggingBody ? 'Body: Dragging' : 'Body: Exposed'));
+    const s = Math.round(state.suspicion);
+    hudSusp.textContent = `Suspicion: ${s}%`;
+    hudSusp.className = 'pill ' + (s > 65 ? 'danger' : 'ok');
+
+    const canKill = state.targetAlive && dist(state.player, state.target) <= 44;
+    btnKill.disabled = !canKill;
+
+    const canDrag = !state.targetAlive && !state.bodyHidden && (state.draggingBody || (state.bodyPos && dist(state.player, state.bodyPos) <= 48));
+    btnDrag.disabled = !canDrag;
+    btnDrag.textContent = state.draggingBody ? 'DROP BODY' : 'DRAG BODY';
+
+    const spot = nearSpot();
+    btnHide.disabled = !spot;
+    btnHide.textContent = state.draggingBody ? 'DUMP BODY' : (state.playerHidden ? 'EXIT SPOT' : 'HIDE');
+  }
+
+  function endGame(win, title, msg) {
+    state.running = false;
+    ovTitle.textContent = title;
+    ovSub.textContent = msg;
+    if (win && state.levelIdx < LEVELS.length - 1) {
+      btnStart.textContent = `Next: Level ${state.levelIdx + 2}`;
+      btnStart.onclick = () => {
+        overlay.style.display = 'none';
+        loadLevel(state.levelIdx + 1);
+        state.running = true;
+      };
+    } else {
+      btnStart.textContent = win ? 'Play Again (Level 1)' : 'Retry Level';
+      btnStart.onclick = () => {
+        overlay.style.display = 'none';
+        loadLevel(win ? 0 : state.levelIdx);
+        state.running = true;
+      };
+    }
+    overlay.style.display = 'flex';
+  }
+
+  btnStart.onclick = () => {
+    overlay.style.display = 'none';
+    loadLevel(0);
+    state.running = true;
+  };
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = canvas.clientWidth * dpr;
+    canvas.height = canvas.clientHeight * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  let lastTime = performance.now();
+  function loop(now) {
+    const dt = Math.min((now - lastTime) / 1000, 0.05);
+    lastTime = now;
+
+    if (state.running) update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  function update(dt) {
+    const cfg = LEVELS[state.levelIdx];
+
+    // Keyboard fallback
+    let kx = (keys['d'] || keys['arrowright'] ? 1 : 0) - (keys['a'] || keys['arrowleft'] ? 1 : 0);
+    let ky = (keys['s'] || keys['arrowdown'] ? 1 : 0) - (keys['w'] || keys['arrowup'] ? 1 : 0);
+    let ix = Math.abs(moveVec.x) > 0.05 ? moveVec.x : kx;
+    let iy = Math.abs(moveVec.y) > 0.05 ? moveVec.y : ky;
+    const ilen = Math.hypot(ix, iy);
+    if (ilen > 1) { ix /= ilen; iy /= ilen; }
+
+    if (!state.playerHidden) {
+      const spd = state.draggingBody ? state.player.speed * 0.65 : state.player.speed;
+      moveEntity(state.player, ix * spd * dt, iy * spd * dt);
+      if (ilen > 0.08) state.player.angle = Math.atan2(iy, ix);
+    }
+
+    if (state.draggingBody && state.bodyPos) {
+      state.bodyPos.x = state.player.x - Math.cos(state.player.angle) * 20;
+      state.bodyPos.y = state.player.y - Math.sin(state.player.angle) * 20;
+    }
+
+    // Target patrol
+    if (state.targetAlive && state.target) {
+      const pt = state.target.pts[state.target.ptIdx];
+      const dx = pt.x - state.target.x, dy = pt.y - state.target.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 14) state.target.ptIdx = (state.target.ptIdx + 1) % state.target.pts.length;
+      else {
+        moveEntity(state.target, (dx / d) * state.target.speed * dt, (dy / d) * state.target.speed * dt);
+        state.target.angle = Math.atan2(dy, dx);
+      }
+    }
+
+    // NPC patrol + vision
+    let spotted = false;
+    for (const npc of state.npcs) {
+      const pt = npc.pts[npc.ptIdx];
+      const dx = pt.x - npc.x, dy = pt.y - npc.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 14) npc.ptIdx = (npc.ptIdx + 1) % npc.pts.length;
+      else {
+        moveEntity(npc, (dx / d) * npc.speed * dt, (dy / d) * npc.speed * dt);
+        npc.angle = Math.atan2(dy, dx);
+      }
+
+      if (!state.playerHidden && canSee(npc, state.player, cfg.visionRange, cfg.visionFov)) {
+        spotted = true;
+        state.suspicion = Math.min(100, state.suspicion + cfg.suspRate * dt);
+      }
+      if (!state.bodyHidden && state.bodyPos && canSee(npc, state.bodyPos, cfg.visionRange * 1.15, cfg.visionFov * 1.1)) {
+        spotted = true;
+        state.suspicion = Math.min(100, state.suspicion + cfg.suspRate * 1.35 * dt);
+      }
+    }
+
+    if (!spotted) state.suspicion = Math.max(0, state.suspicion - 24 * dt);
+
+    if (state.suspicion >= 100) {
+      endGame(false, 'COMPROMISED', 'A witness saw you or the exposed body. Police are on the scene.');
+      return;
+    }
+
+    // Exit check
+    const ex = state.exit;
+    if (!state.targetAlive && state.bodyHidden &&
+        state.player.x > ex.x && state.player.x < ex.x + ex.w &&
+        state.player.y > ex.y && state.player.y < ex.y + ex.h) {
+      if (state.levelIdx === LEVELS.length - 1) {
+        endGame(true, 'CLEAN SWEEP', 'Every killer eliminated and hidden without a trace.');
+      } else {
+        endGame(true, 'LEVEL CLEARED', `${cfg.targetName} is gone and hidden. Ready for the next hunt?`);
+      }
+      return;
+    }
+
+    // Camera follow
+    const vw = canvas.clientWidth, vh = canvas.clientHeight;
+    state.cam.x = Math.max(0, Math.min(WORLD_W - vw, state.player.x - vw / 2));
+    state.cam.y = Math.max(0, Math.min(WORLD_H - vh, state.player.y - vh / 2));
+
+    updateHud();
+  }
+
+  function drawCone(viewer, range, fov, color) {
+    ctx.beginPath();
+    ctx.moveTo(viewer.x, viewer.y);
+    ctx.arc(viewer.x, viewer.y, range, viewer.angle - fov, viewer.angle + fov);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+
+  function render() {
+    const cfg = LEVELS[state.levelIdx];
+    const vw = canvas.clientWidth, vh = canvas.clientHeight;
+    ctx.clearRect(0, 0, vw, vh);
+
+    ctx.save();
+    ctx.translate(-state.cam.x, -state.cam.y);
+
+    // Floor grid
+    ctx.fillStyle = '#121822';
+    ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+    ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+    ctx.lineWidth = 1;
+    for (let x = 0; x < WORLD_W; x += 60) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, WORLD_H); ctx.stroke(); }
+    for (let y = 0; y < WORLD_H; y += 60) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(WORLD_W, y); ctx.stroke(); }
+
+    // Exit
+    const ex = state.exit;
+    ctx.fillStyle = (!state.targetAlive && state.bodyHidden) ? 'rgba(34,197,94,0.35)' : 'rgba(34,197,94,0.12)';
+    ctx.strokeStyle = '#4ade80';
+    ctx.lineWidth = 2;
+    ctx.fillRect(ex.x, ex.y, ex.w, ex.h);
+    ctx.strokeRect(ex.x, ex.y, ex.w, ex.h);
+    ctx.fillStyle = '#bbf7d0';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillText('EXIT', ex.x + 22, ex.y + 42);
+
+    // Hiding spots
+    for (const s of state.hidingSpots) {
+      ctx.fillStyle = '#1e293b';
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 2;
+      ctx.fillRect(s.x, s.y, s.w, s.h);
+      ctx.strokeRect(s.x, s.y, s.w, s.h);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '10px sans-serif';
+      ctx.fillText(`${s.label}${s.occupants ? ' [BODY]' : ''}`, s.x + 6, s.y + 27);
+    }
+
+    // Walls
+    ctx.fillStyle = '#334155';
+    for (const w of state.walls) ctx.fillRect(w.x, w.y, w.w, w.h);
+
+    // Body if exposed
+    if (!state.targetAlive && !state.bodyHidden && state.bodyPos) {
+      ctx.fillStyle = 'rgba(185, 28, 28, 0.45)';
+      ctx.beginPath();
+      ctx.arc(state.bodyPos.x, state.bodyPos.y, 24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f87171';
+      ctx.beginPath();
+      ctx.arc(state.bodyPos.x, state.bodyPos.y, 13, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // NPC cones & bodies
+    for (const npc of state.npcs) {
+      drawCone(npc, cfg.visionRange, cfg.visionFov, 'rgba(250, 204, 21, 0.11)');
+      ctx.fillStyle = '#94a3b8';
+      ctx.beginPath();
+      ctx.arc(npc.x, npc.y, npc.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Target killer
+    if (state.targetAlive && state.target) {
+      drawCone(state.target, cfg.visionRange * 0.85, cfg.visionFov * 0.9, 'rgba(239, 68, 68, 0.12)');
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(state.target.x, state.target.y, state.target.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#fecaca';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.fillText('TARGET', state.target.x - 20, state.target.y - 20);
+    }
+
+    // Player (Dexter)
+    if (!state.playerHidden) {
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(state.player.x, state.player.y, state.player.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#e0f2fe';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(state.player.x, state.player.y);
+      ctx.lineTo(state.player.x + Math.cos(state.player.angle) * 22, state.player.y + Math.sin(state.player.angle) * 22);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  loadLevel(0);
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
